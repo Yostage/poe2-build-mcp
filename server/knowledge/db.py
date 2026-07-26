@@ -228,7 +228,8 @@ def find_supports_for(skill: str, limit: int = 25) -> dict:
 def get_gem(name_or_id: str) -> dict | None:
     con = _conn()
     row = con.execute(
-        "SELECT id, name, color, gem_type, tags, grants, supports, description, types "
+        "SELECT id, name, color, gem_type, tags, grants, supports, description, types, "
+        "tier, natural_max_level, req_str, req_dex, req_int "
         "FROM gems WHERE id = ? OR lower(name) = lower(?) LIMIT 1",
         (name_or_id, name_or_id),
     ).fetchone()
@@ -244,6 +245,13 @@ def get_gem(name_or_id: str) -> dict | None:
         "supports": json.loads(row["supports"]),
         "description": row["description"],
         "types": json.loads(row["types"]),
+        # PoB-sourced: tier = the MINIMUM uncut gem level that can cut this skill
+        # (e.g. Cast on Critical = 14, Mana Remnants = 4). None if enrichment was skipped.
+        "tier": row["tier"],
+        "natural_max_level": row["natural_max_level"],
+        "req_str": row["req_str"],
+        "req_dex": row["req_dex"],
+        "req_int": row["req_int"],
     }
 
 

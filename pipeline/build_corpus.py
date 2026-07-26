@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import subprocess
 import sys
 import urllib.request
 from datetime import datetime, timezone
@@ -42,7 +43,8 @@ CREATE VIRTUAL TABLE items_fts USING fts5(item_id UNINDEXED, name, item_class, t
 
 CREATE TABLE gems(
     id TEXT PRIMARY KEY, name TEXT, color TEXT, gem_type TEXT, tags TEXT,
-    grants TEXT, supports TEXT, description TEXT, types TEXT, raw TEXT);
+    grants TEXT, supports TEXT, description TEXT, types TEXT, raw TEXT,
+    tier INTEGER, natural_max_level INTEGER, req_str INTEGER, req_dex INTEGER, req_int INTEGER);
 CREATE VIRTUAL TABLE gems_fts USING fts5(gem_id UNINDEXED, name, tags, description);
 
 CREATE TABLE ascendancies(id TEXT PRIMARY KEY, name TEXT, class TEXT, flavour TEXT, raw TEXT);
@@ -68,6 +70,33 @@ CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 
 def _seg(metadata_id: str) -> str:
     return metadata_id.rsplit("/", 1)[-1]
+
+
+def load_pob_gems() -> dict:
+    """PoB-only gem metadata (Tier, naturalMaxLevel, attribute reqs), keyed by lowercase name.
+
+    RePoE has none of these fields; PoB's Data/Gems.lua does. ``Tier`` is the minimum uncut
+    gem level that can cut the skill (e.g. Cast on Critical = 14, Mana Remnants = 4) — the
+    single most-asked "which uncut gem do I need?" fact. Dumped via LuaJIT so we never parse
+    Lua with regexes. Fails soft (empty dict) if LuaJIT or the PoB checkout is unavailable.
+    """
+    try:
+        from server.compute.engine import _find_luajit
+
+        src_dir = REPO_ROOT / "pob" / "PathOfBuilding-PoE2" / "src"
+        out = subprocess.run(
+            [_find_luajit(), str(REPO_ROOT / "pipeline" / "dump_gems.lua")],
+            cwd=str(src_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+        )
+        gems = json.loads(out.stdout)
+        return {g["name"].lower(): g for g in gems if g.get("name")}
+    except Exception as exc:  # noqa: BLE001 - enrichment is optional, never fail the build
+        print(f"  [pob-gems] enrichment skipped: {exc}")
+        return {}
 
 
 # PoE markup is [reference|display]; keep the *display* (post-pipe) text, or the lone term.
@@ -174,6 +203,7 @@ def build() -> dict[str, int]:
         )
         n_items += 1
 
+    pob_gems = load_pob_gems()
     n_gems = 0
     for mid, g in skill_gems.items():
         name = g["base_item"]["display_name"]
@@ -200,9 +230,11 @@ def build() -> dict[str, int]:
                 types = active.get("types") or types
                 if desc:
                     break
+        pob = pob_gems.get(name.lower()) or {}
         cur.execute(
-            "INSERT INTO gems(id,name,color,gem_type,tags,grants,supports,description,types,raw) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO gems(id,name,color,gem_type,tags,grants,supports,description,types,raw,"
+            "tier,natural_max_level,req_str,req_dex,req_int) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 mid,
                 name,
@@ -214,6 +246,11 @@ def build() -> dict[str, int]:
                 desc,
                 json.dumps(types),
                 json.dumps(g),
+                pob.get("tier"),
+                pob.get("naturalMaxLevel"),
+                pob.get("reqStr"),
+                pob.get("reqDex"),
+                pob.get("reqInt"),
             ),
         )
         cur.execute(
