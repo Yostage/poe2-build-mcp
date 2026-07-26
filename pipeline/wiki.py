@@ -82,6 +82,40 @@ PAGES: list[str] = [
     # documented "weird" mechanics that bit real builds
     "Plague Bearer",
     "The Raven's Flock",
+    # -- game SYSTEMS (patch-sensitive rules, not combat math). These are the facts an
+    # assistant's training data goes stale on: socketing rules, crafting slots, gem tiers,
+    # weapon-set points. (Added after a session where "one support copy per character" —
+    # removed in 0.3 — and weapon-set point mechanics were both mis-asserted from priors.)
+    "Weapon set",
+    "Skill gem",
+    "Uncut skill gem",
+    "Spirit gem",
+    "Rune",
+    "Soul core",
+    "Essence",
+    "Crafting",
+    "Currency",
+    "Quality",
+    "Corrupted",
+    "Vaal Orb",
+    "Jeweller's Orb",
+    "Artificer's Orb",
+    "Charm",
+    "Flask",
+    "Waystone",
+    "Atlas",
+    "Ascendancy class",
+    "Passive skill",
+    "Anoint",
+    "Omen",
+    "Catalyst",
+    # -- patch notes: the diff stream of the rules. Searching mechanics for a system term
+    # surfaces its recent changes, which beats any static guide for staleness.
+    "Version 0.3.0",
+    "Version 0.4.0",
+    "Version 0.5.0",
+    "Version 0.5.1",
+    "Version 0.5.2",
 ]
 
 
@@ -215,4 +249,8 @@ def load_pages() -> list[dict]:
                 "source": SOURCE,
             }
         )
-    return out
+    # Distinct requested titles can REDIRECT to the same wiki page (e.g. "Skill gem" and
+    # "Spirit gem" -> "Gem"), producing duplicate ids that violate the PK. Keep the first.
+    seen: set[str] = set()
+    deduped = [r for r in out if not (r["id"] in seen or seen.add(r["id"]))]
+    return deduped
