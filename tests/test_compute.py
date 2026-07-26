@@ -224,6 +224,27 @@ def test_paste_skill_surfaces_unrecognized_gems(engine):
     assert r.get("warning")
 
 
+def test_rune_stat_lines_apply_exactly_once(engine):
+    # PoB suppresses {enchant}{rune} stat lines matching declared data-known runes, expecting the
+    # (never-populated headless) socket object to provide them — exported items lost their rune
+    # stats on import. The _derune preprocessing must make the stat count EXACTLY once.
+    engine.new_build()
+    engine.set_class("Sorceress", "Stormweaver")
+    engine.set_level(90)
+    engine.paste_skill("Spark 20/20  1")
+    base = engine.add_item("Rarity: RARE\nT\nRoaring Staff", slot="Weapon 1")["stats"]["TotalDPS"]
+    explicit = engine.add_item(
+        "Rarity: RARE\nT\nRoaring Staff\n30% increased Spell Damage", slot="Weapon 1"
+    )["stats"]["TotalDPS"]
+    runed = engine.add_item(
+        "Rarity: RARE\nT\nRoaring Staff\nSockets: S\nRune: Greater Iron Rune\n"
+        "{enchant}{rune}30% increased Spell Damage",
+        slot="Weapon 1",
+    )["stats"]["TotalDPS"]
+    assert runed > base  # the rune's stat is not silently dropped
+    assert runed == pytest.approx(explicit, rel=1e-6)  # and not double-counted
+
+
 def test_optimize_passives_weighted_goals(engine):
     engine.new_build()
     engine.set_class("Sorceress", "Stormweaver")

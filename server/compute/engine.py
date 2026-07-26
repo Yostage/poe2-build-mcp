@@ -146,8 +146,29 @@ class PobEngine:
     def set_level(self, level: int) -> dict[str, Any]:
         return self.call("set_level", level=level)
 
+    @staticmethod
+    def _derune(text: str) -> str:
+        """Make rune-granted stat lines actually count on import/equip.
+
+        PoB's rune attribution suppresses a ``{enchant}{rune}`` stat line when it matches a
+        declared, data-known rune (it expects the socketed-rune object to provide the stat —
+        which never happens headless), so e.g. a Greater Iron Rune's "30% increased Spell
+        Damage" silently read as 0 on a real imported build. Unknown (league) runes fail open
+        and apply, masking the bug intermittently. Verified behavior matrix: untagging the
+        stat line applies it EXACTLY once (no double-count), and ``Bonded:`` lines are
+        correctly driven by the ``Rune:`` declarations themselves (worth real DPS — keep!).
+        Fix: rewrite non-Bonded rune stat lines as plain mods; keep declarations and Bonded
+        lines untouched.
+        """
+        out = []
+        for line in text.split("\n"):
+            if line.startswith("{enchant}{rune}") and "Bonded:" not in line:
+                line = line[len("{enchant}{rune}"):]
+            out.append(line)
+        return "\n".join(out)
+
     def load_build_xml(self, xml: str, name: str = "imported") -> dict[str, Any]:
-        return self.call("load_build_xml", xml=xml, name=name)
+        return self.call("load_build_xml", xml=self._derune(xml), name=name)
 
     def paste_skill(self, text: str) -> dict[str, Any]:
         return self.call("paste_skill", text=normalize_skill_text(text))
@@ -206,13 +227,13 @@ class PobEngine:
     def add_item(
         self, raw: str, slot: str | None = None, keys: list[str] | None = None
     ) -> dict[str, Any]:
-        return self.call("add_item", raw=raw, slot=slot, keys=keys)
+        return self.call("add_item", raw=self._derune(raw), slot=slot, keys=keys)
 
     def eval_items(
         self, slot: str, items: list[str], keys: list[str] | None = None
     ) -> dict[str, Any]:
         """Batch-evaluate candidate items in a slot; returns each one's `keys` stats. Restores."""
-        return self.call("eval_items", slot=slot, items=items, keys=keys)
+        return self.call("eval_items", slot=slot, items=[self._derune(i) for i in items], keys=keys)
 
     def crafting_options(self, slot: str) -> dict[str, Any]:
         """PoB's own crafting data (runes/soul cores, corrupted implicits, essence mods) applicable to
